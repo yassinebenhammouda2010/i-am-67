@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>67 Counter</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="app">
+    <h1>67 COUNTER</h1>
+
+    <div id="count" aria-live="polite">0</div>
+
+    <div class="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <canvas id="overlay"></canvas>
+    </div>
+
+    <p id="status" role="status">Prêt à commencer</p>
+
+    <button id="start" type="button">DÉMARRER</button>
+  </main>
+
+  <script type="module" src="script.js"></script>
+</body>
+</html>
