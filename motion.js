@@ -1,36 +1,31 @@
-// Mode secours : quand les modèles de détection perdent les mains (flou de mouvement,
-// geste très rapide, image sombre ou de mauvaise qualité), on regarde simplement
-// OÙ l'image bouge, à gauche et à droite. Un 67 = deux zones qui bougent en opposition.
-//
-// Ce mode ne compte que si un rythme régulier est reconnu (plusieurs allers-retours
-// réguliers d'affilée), pour ne pas réagir à un mouvement quelconque devant la caméra.
+
+// Analyse de secours des mouvements dans les deux moitiés de l'image.
+
 import { GestureCounter } from "./counter.js";
 
 export const ANALYSIS_W = 64;
 export const ANALYSIS_H = 48;
 
-const NOISE = 10;          // écart de gris ignoré (bruit de caméra, compression)
-const MIN_MOVING = 0.008;  // part de la moitié d'image qui doit bouger pour compter
-const MAX_MOVING = 0.35;   // au-delà, c'est un changement de lumière ou de caméra, pas une main
-const BASE_MS = 50;        // on compare à l'image d'il y a ~50 ms (sinon un geste lent ne change presque rien d'une image à l'autre)
+const NOISE = 10;
+const MIN_MOVING = 0.008;
+const MAX_MOVING = 0.35;
+const BASE_MS = 50;
 const RING = 8;
-const HOLD_MS = 350;       // une zone calme un instant (changement de sens) reste prise en compte
+const HOLD_MS = 350;
 
-const RHYTHM_EVENTS = 4;   // allers-retours réguliers avant de valider le rythme
+const RHYTHM_EVENTS = 4;
 const CYCLE_MIN_MS = 100;
 const CYCLE_MAX_MS = 1500;
-const MAX_RATIO = 2.5;     // rapport max entre le plus long et le plus court intervalle
+const MAX_RATIO = 2.5;
 
-// Compare deux images en niveaux de gris : pour chaque moitié de l'image,
-// la hauteur moyenne (0 à 1) des pixels qui ont bougé.
-// Moitié 0 = côté gauche de l'image brute = main droite de la personne.
 export function motionHalves(prev, gray, w = ANALYSIS_W, h = ANALYSIS_H) {
   const half = w / 2;
   const result = [];
 
-  // Changement de luminosité global (exposition automatique, scintillement) : on le retire.
   let shift = 0;
-  for (let i = 0; i < w * h; i++) shift += gray[i] - prev[i];
+  for (let i = 0; i < w * h; i++) {
+    shift += gray[i] - prev[i];
+  }
   shift /= w * h;
 
   for (let side = 0; side < 2; side++) {
@@ -41,7 +36,10 @@ export function motionHalves(prev, gray, w = ANALYSIS_W, h = ANALYSIS_H) {
 
     for (let y = 0; y < h; y++) {
       for (let x = x0; x < x0 + half; x++) {
-        const d = Math.abs(gray[y * w + x] - prev[y * w + x] - shift) - NOISE;
+        const d = Math.abs(
+          gray[y * w + x] - prev[y * w + x] - shift
+        ) - NOISE;
+
         if (d > 0) {
           mass += d;
           massY += d * y;
@@ -61,39 +59,54 @@ export function motionHalves(prev, gray, w = ANALYSIS_W, h = ANALYSIS_H) {
   return result;
 }
 
-// Lit l'image de la caméra en petit (64 × 48) : mesure la luminosité et le mouvement.
 export function createAnalyzer() {
   const canvas = document.createElement("canvas");
   canvas.width = ANALYSIS_W;
   canvas.height = ANALYSIS_H;
 
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
-  const size = ANALYSIS_W * ANALYSIS_H;
+  if (!ctx) throw new Error("Impossible de créer l'analyseur vidéo.");
 
-  // Les dernières images, avec leur heure : on compare à une image d'il y a ~50 ms.
-  const frames = Array.from({ length: RING }, () => ({ gray: new Float32Array(size), time: -Infinity }));
+  const size = ANALYSIS_W * ANALYSIS_H;
+  const frames = Array.from(
+    { length: RING },
+    () => ({
+      gray: new Float32Array(size),
+      time: -Infinity
+    })
+  );
+
   let index = 0;
 
   return {
     analyze(source, now) {
       ctx.drawImage(source, 0, 0, ANALYSIS_W, ANALYSIS_H);
-      const px = ctx.getImageData(0, 0, ANALYSIS_W, ANALYSIS_H).data;
+      const pixels = ctx.getImageData(
+        0, 0, ANALYSIS_W, ANALYSIS_H
+      ).data;
 
       const frame = frames[index];
       let sum = 0;
 
       for (let i = 0, j = 0; i < size; i++, j += 4) {
-        const g = 0.299 * px[j] + 0.587 * px[j + 1] + 0.114 * px[j + 2];
-        frame.gray[i] = g;
-        sum += g;
+        const gray =
+          0.299 * pixels[j] +
+          0.587 * pixels[j + 1] +
+          0.114 * pixels[j + 2];
+
+        frame.gray[i] = gray;
+        sum += gray;
       }
+
       frame.time = now;
 
-      // image de référence : la plus récente qui a au moins BASE_MS
       let base = null;
+
       for (let k = 1; k < RING; k++) {
         const older = frames[(index - k + RING) % RING];
+
         if (older.time === -Infinity) break;
+
         if (now - older.time >= BASE_MS) {
           base = older;
           break;
@@ -104,12 +117,17 @@ export function createAnalyzer() {
 
       return {
         brightness: sum / size,
-        halves: base ? motionHalves(base.gray, frame.gray) : null
+        halves: base
+          ? motionHalves(base.gray, frame.gray)
+          : null
       };
     },
 
     reset() {
-      for (const f of frames) f.time = -Infinity;
+      for (const frame of frames) {
+        frame.time = -Infinity;
+      }
+      index = 0;
     }
   };
 }
@@ -130,13 +148,10 @@ export class MotionCounter {
     this.valid = false;
   }
 
-  // Vrai si un rythme de 67 est reconnu en ce moment.
   isActive(now) {
     return this.valid && now - this.lastEvent < CYCLE_MAX_MS;
   }
 
-  // halves : résultat de motionHalves ; allowCount : faux tant que la détection des mains
-  // fonctionne (elle compte alors elle-même) ; renvoie le nombre de points à ajouter.
   update(halves, now, W, H, allowCount) {
     if (!halves) return 0;
 
@@ -148,18 +163,22 @@ export class MotionCounter {
         this.seen[i] = now;
       }
 
-      // Pseudo-main : x à gauche ou à droite, hauteur = là où ça bouge.
       if (now - this.seen[i] < HOLD_MS) {
-        points.push({ x: i === 0 ? 0.25 : 0.75, y: this.y[i], size: 60 });
+        points.push({
+          x: i === 0 ? 0.25 : 0.75,
+          y: this.y[i],
+          size: 60
+        });
       }
     });
 
     const result = this.counter.update(points, now, W, H);
 
-    return result.flipped ? this.cycle(now, allowCount) : 0;
+    return result.flipped
+      ? this.cycle(now, allowCount)
+      : 0;
   }
 
-  // Un aller-retour complet vient d'être vu : on vérifie qu'il est régulier.
   cycle(now, allowCount) {
     const gap = now - this.lastEvent;
     this.lastEvent = now;
@@ -171,12 +190,18 @@ export class MotionCounter {
 
     this.events++;
     this.intervals.push(gap);
-    if (this.intervals.length > 4) this.intervals.shift();
+
+    if (this.intervals.length > 4) {
+      this.intervals.shift();
+    }
 
     const shortest = Math.min(...this.intervals);
     const longest = Math.max(...this.intervals);
 
-    if (shortest < CYCLE_MIN_MS || longest / shortest > MAX_RATIO) {
+    if (
+      shortest < CYCLE_MIN_MS ||
+      longest / shortest > MAX_RATIO
+    ) {
       this.restart();
       return 0;
     }
@@ -185,7 +210,7 @@ export class MotionCounter {
       if (this.events < RHYTHM_EVENTS) return 0;
 
       this.valid = true;
-      return allowCount ? this.events : 0; // on rattrape les cycles du début
+      return allowCount ? this.events : 0;
     }
 
     return allowCount ? 1 : 0;

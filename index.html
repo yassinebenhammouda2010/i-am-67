@@ -1,10 +1,13 @@
+
 <!DOCTYPE html>
 <html lang="fr">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#080811">
   <title>67 Counter</title>
   <link rel="stylesheet" href="style.css">
+  <script type="module" src="script.js"></script>
 </head>
 <body>
   <main class="app">
@@ -17,11 +20,11 @@
       <canvas id="overlay"></canvas>
     </div>
 
-    <p id="status" role="status">Prêt à commencer</p>
+    <p id="status" role="status" aria-live="polite">
+      Prêt à commencer
+    </p>
 
     <button id="start" type="button">DÉMARRER</button>
   </main>
-
-  <script type="module" src="script.js"></script>
 </body>
 </html>
